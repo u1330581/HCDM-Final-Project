@@ -13,6 +13,7 @@ from index import indexHNSW
 from prompts import *
 from utils.placeholders import *
 from utils.llm_config import ModelConfig, DEBUG_MODEL_CONFIG
+from invoice_query import try_answer_invoice_query
 import argparse
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"
@@ -300,6 +301,15 @@ if __name__ == "__main__":
     args = parser.parse_args()
     
     # Set OpenAI API key and base URL
+    invoice_result = try_answer_invoice_query(args.query, args.doc_path)
+    if invoice_result.handled:
+        print("### Invoice Query Engine")
+        print(f"Question: {args.query}")
+        print(f"Answer: {invoice_result.answer}")
+        if invoice_result.details:
+            print(f"Details: {invoice_result.details}")
+        raise SystemExit(0)
+
     client = OpenAI(
         api_key=args.api_key,
         base_url=args.api_base,

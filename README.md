@@ -156,6 +156,24 @@ $ python unify.py --llm_model_path /path/to/llm --tokenizer_path /path/to/tokeni
 $ bash run.sh
 ```
 
+### Using Invoice Spreadsheets
+
+This repository can now ingest invoice spreadsheets directly in addition to `.pdf` and `.txt` files.
+
+- Place your invoice workbook or CSV files inside the folder passed to `--doc_path`.
+- Supported structured formats: `.xlsx`, `.csv`
+- Each spreadsheet row is converted into an invoice-line document with labeled fields such as:
+  `Invoice`, `Customer Name`, `Item`, `Description`, `Quantity`, `Price`, `Extended Cost`, `Extended Selling`, `Extended Margin`, and `Gross Margin %`.
+- Common business aliases are also added to each row record so natural language queries can use terms like `revenue`, `sales`, `profit`, `margin`, `gross margin percent`, or `purchase order`.
+
+For invoice data, queries work best when they mention business fields explicitly. Example questions:
+
+- `What is the total revenue for Hunter Douglas invoices?`
+- `Which customer has the highest gross margin percent?`
+- `How many invoice rows have quantity greater than 10?`
+- `Show invoices where revenue is greater than 5000.`
+- `What is the average profit for Apple items?`
+
 
 ## 📜 Architecture of Unify
 

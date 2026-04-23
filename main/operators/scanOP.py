@@ -1,4 +1,3 @@
-from numba.tests.test_dispatcher import dummy
 from tqdm import tqdm
 from prompts.operators.scan import *
 from prompts.operators.extract import *
@@ -9,6 +8,21 @@ import numpy as np
 import re
 
 class scanOP:
+    FIELD_ALIASES = {
+        "revenue": ["Revenue", "Sales", "Extended Selling", "Selling Amount"],
+        "sales": ["Sales", "Revenue", "Extended Selling", "Selling Amount"],
+        "extended selling": ["Extended Selling", "Revenue", "Sales", "Selling Amount"],
+        "profit": ["Profit", "Extended Margin", "Margin Dollars", "Gross Profit"],
+        "margin": ["Extended Margin", "Profit", "Margin Dollars", "Gross Profit"],
+        "gross margin": ["Gross Margin %", "Gross Margin Percent"],
+        "gross margin percent": ["Gross Margin %", "Gross Margin Percent"],
+        "gross margin %": ["Gross Margin %", "Gross Margin Percent"],
+        "cost": ["Cost", "Unit Cost", "Extended Cost", "Total Cost"],
+        "extended cost": ["Extended Cost", "Total Cost"],
+        "price": ["Price", "Unit Price", "Selling Price"],
+        "quantity": ["Quantity"],
+    }
+
     def __init__(self, condition, docSet, client, chatmodel, ctxManager):
         self.condition = condition
         self.docSet = docSet
@@ -60,32 +74,21 @@ class scanOP:
         return "Yes" in response
 
     def _parse_target_field(self, condition):
-        """Parse the target field from the conditions. Example: 'views > 10000' -> 'views'"""
+        """Parse the target field from the conditions. Example: 'gross margin > 10' -> ['Gross Margin %', 'Gross Margin Percent']"""
         match = re.search(
-            r"(\b[a-zA-Z]+\b)\s*(?:larger than|greater than|less than|>|<|=)", 
+            r"([a-zA-Z][a-zA-Z0-9 #%/_-]*(?:\s+[a-zA-Z0-9 #%/_-]+)*)\s*(?:is\s+)?(?:larger than|greater than|less than|smaller than|below|exceeds|equals|equal to|>|<|=)",
             condition, 
             re.IGNORECASE
         )
-        base_field = match.group(1).lower() if match else "views"  # default
-        # Extended field mapping table
-        field_mapping = {
-            "views": ["Question viewcount"],
-            "picks": ["draft picks", "total picks"]
-        }
-        
-        # Search for the best matching field
-        for doc in self.docList[:5]:  # Sample and inspect the first 5 documents
-            for candidate in field_mapping.get(base_field, [base_field]):
-                if re.search(rf"{candidate}:\s*\d+", doc, re.IGNORECASE):
-                    return candidate
-        return base_field
+        base_field = match.group(1).strip().lower() if match else "quantity"
+        return self.FIELD_ALIASES.get(base_field, [base_field.title()])
 
     def extract_op_literals(self, condition):
         PROMPT = get_op_literals(condition)
         self.ctxManager.add_user_message(PROMPT)
         response = self.chatmodel.create_completion(self.client, max_tokens = 4000, messages=self.ctxManager.get_messages())
         operator = response.split(",")[0].strip()
-        literal = int(response.split(",")[1].strip())
+        literal = float(response.split(",")[1].strip())
         return operator, literal
 
     def execute_without_semantic(self, LLMclient, chatModel, ctxManager):
@@ -102,8 +105,13 @@ class scanOP:
     def execute_without_semantic_regex(self, LLMclient, chatModel, ctxManager):
         # If there are operators and literals, use numerical comparison
         if self.extract_op and self.extract_literal is not None:
-            target_pattern = re.escape(self.extract_target).replace(r"\ ", r"\s+")
-            pattern = re.compile(rf"{target_pattern}:\s*(\d+)", re.IGNORECASE)
+            target_pattern = "|".join(
+                re.escape(label).replace(r"\ ", r"\s+")
+                for label in self.extract_target
+            )
+            pattern = re.compile(
+                rf"(?im)^(?:{target_pattern}):\s*(-?\d[\d,]*(?:\.\d+)?)%?\.?$"
+            )
         else:
             # If there are no operators and literals, use keyword matching
             pattern = re.compile(rf"{re.escape(self.extract_op)}", re.IGNORECASE)
@@ -115,7 +123,7 @@ class scanOP:
             if match:
                 if self.extract_literal is not None:
                     try:
-                        extracted_value = int(match.group(1))
+                        extracted_value = float(match.group(1).replace(",", ""))
                         extracted_values.append(extracted_value)
                         matched_docs.append(idx)
                         # print(f"Matched Document {self.docKeyList[idx]}: {extracted_value}")
@@ -176,8 +184,6 @@ class scanOP:
             ctxManager.pop_latest_message()
 
         return result_dict, ctxManager
-
-
 
 
 

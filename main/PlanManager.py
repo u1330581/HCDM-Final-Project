@@ -338,8 +338,6 @@ class planManager:
 
             formatted_original_question, self.ctxManager = format_question_as_BQ(self.current_question, numbered_question, self.client, self.chatModel, self.ctxManager)
 
-            import pdb
-            pdb.set_trace()
             mapping = map_placeholders_to_original(numbered_question, formatted_original_question)
 
             print("See mapping used in BQ for the original question")
@@ -561,7 +559,7 @@ class planManager:
             return operator_class(count_result, comparator, threshold)
         
         elif operator_type =="Extract":
-            return operator_class(self.all_file_data)
+            return operator_class(self.all_file_data, question=self.current_question)
         elif operator_type =="GroupBy":
             GROUPBYATTR = replace_variables(operator["Parameter"][0], mapping)
             print("Groupby attribute is ")

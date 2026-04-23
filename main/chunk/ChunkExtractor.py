@@ -1,22 +1,44 @@
-import os
 from collections import defaultdict
-from typing import Any, Dict, List, Tuple
 
 import numpy as np
-import ray
-import torch
-import vllm
-from blingfire import text_to_sentences_and_offsets
-from bs4 import BeautifulSoup
-from sentence_transformers import SentenceTransformer
-import time
+import re
+
+try:
+    from blingfire import text_to_sentences_and_offsets
+except Exception:
+    text_to_sentences_and_offsets = None
 
 
 MAX_CONTEXT_SENTENCE_LENGTH = 1000
 
-class ChunkExtractor:
 
-    @ray.remote
+def _fallback_sentence_offsets(text):
+    text = text or ""
+    if not text.strip():
+        return "", []
+
+    offsets = []
+    start = 0
+    for match in re.finditer(r".+?(?:[.!?](?:\s+|$)|\n+|$)", text, re.DOTALL):
+        chunk = match.group(0)
+        chunk_start = match.start()
+        chunk_end = match.end()
+        if chunk.strip():
+            offsets.append((chunk_start, chunk_end))
+            start = chunk_end
+
+    if not offsets and text.strip():
+        offsets.append((0, len(text)))
+
+    return text, offsets
+
+
+def _sentence_offsets(text):
+    if text_to_sentences_and_offsets is not None:
+        return text_to_sentences_and_offsets(text)
+    return _fallback_sentence_offsets(text)
+
+class ChunkExtractor:
     def _extract_chunks(self, interaction_id, text):
         """
         Extracts and returns chunks from given HTML source.
@@ -36,7 +58,7 @@ class ChunkExtractor:
 
 
         # Extract offsets of sentences from the text
-        _, offsets = text_to_sentences_and_offsets(text)
+        _, offsets = _sentence_offsets(text)
 
         # Initialize a list to store sentences
         chunks = []
@@ -61,7 +83,7 @@ class ChunkExtractor:
         :param text (str):  The doc to be chunked
         :return: List[str]: A list of sentences extracted from the doc.
         """
-        _, offsets = text_to_sentences_and_offsets(text)
+        _, offsets = _sentence_offsets(text)
 
         # Initialize a list to store sentences
         chunks = []
@@ -81,7 +103,7 @@ class ChunkExtractor:
     
     def extract_chunks(self, batch_interaction_ids, batch_search_results):
         """
-        Extracts chunks from given batch search results using parallel processing with Ray.
+        Extracts chunks from given batch search results.
 
         Parameters:
             batch_interaction_ids (List[str]): List of interaction IDs.
@@ -90,23 +112,18 @@ class ChunkExtractor:
         Returns:
             Tuple[np.ndarray, np.ndarray]: A tuple containing an array of chunks and an array of corresponding interaction IDs.
         """
-        # Setup parallel chunk extraction using ray remote
-        ray_response_refs = [
-            self._extract_chunks.remote(
-                self,
+        chunk_results = [
+            self._extract_chunks(
                 interaction_id=batch_interaction_ids[idx],
-                html_source=text
+                text=text
             )
             for idx, search_results in enumerate(batch_search_results)
             for text in search_results
         ]
 
-        # Wait until all sentence extractions are complete
-        # and collect chunks for every interaction_id separately
         chunk_dictionary = defaultdict(list)
 
-        for response_ref in ray_response_refs:
-            interaction_id, _chunks = ray.get(response_ref)  # Blocking call until parallel execution is complete
+        for interaction_id, _chunks, _, _ in chunk_results:
             chunk_dictionary[interaction_id].extend(_chunks)
 
         # Flatten chunks and keep a map of corresponding interaction_ids
@@ -138,4 +155,3 @@ class ChunkExtractor:
         chunk_interaction_ids = np.array(chunk_interaction_ids)
 
         return chunks, chunk_interaction_ids
-

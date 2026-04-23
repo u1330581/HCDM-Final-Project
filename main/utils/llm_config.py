@@ -10,7 +10,12 @@ class ModelConfig:
 
     def validate_model_path(self):
         """Validate the model path"""
-        if not self.model_path.startswith("http") and not os.path.exists(self.model_path):
+        # Keep remote model identifiers like `gpt-4o-mini` intact.
+        if self.model_path and os.path.exists(self.model_path):
+            return
+        if self.model_path and (self.model_path.startswith("http") or "/" not in self.model_path):
+            return
+        if not os.path.exists(self.model_path):
             print(f"Warning: Model path {self.model_path} does not exist. Using default.")
             self.model_path = "/home/fit/liguol/Macly/Meta-Llama-3.1-70B-Instruct"
 
@@ -38,5 +43,5 @@ class ModelConfig:
 
 # Default debug model configuration
 DEBUG_MODEL_CONFIG = ModelConfig(
-    model_path="/home/fit/liguol/Macly/Meta-Llama-3.1-70B-Instruct"
+    model_path="gpt-4o-mini"
 )
